@@ -37,6 +37,9 @@ sealed interface UpdateState {
     data class Failed(val message: String) : UpdateState
 }
 
+/** GitHub was reached but refused, such as when people sharing one connection ask more than 60 times an hour. */
+private class GitHubBusy(code: Int) : IOException("GitHub answered $code")
+
 object Updates {
     private const val WORK = "update"
     private const val AUTOMATIC = "automatic"
@@ -91,6 +94,8 @@ object Updates {
     } catch (e: CancellationException) {
         current.value = UpdateState.Idle
         throw e
+    } catch (_: GitHubBusy) {
+        current.value = UpdateState.Failed("GitHub is too busy to check right now. Try again in an hour.")
     } catch (_: Exception) {
         current.value = UpdateState.Failed(failure)
     }
@@ -113,7 +118,7 @@ object Updates {
                 200 -> parseRelease(connection.inputStream.use { it.readBytes().decodeToString() })
                     .takeIf { it.apk != null && isNewer(it.version, BuildConfig.VERSION_NAME) }
                 404 -> null // Nothing released yet.
-                else -> throw IOException("GitHub answered $code")
+                else -> throw GitHubBusy(code)
             }
         } finally {
             connection.disconnect()
