@@ -6,22 +6,19 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,19 +30,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
-import com.revlog.app.R
 import com.revlog.app.data.OdometerReading
 import com.revlog.app.data.ServiceRecord
 import com.revlog.app.domain.Status
 import com.revlog.app.domain.VehicleData
+import com.revlog.app.text.costText
 import com.revlog.app.text.date
-import com.revlog.app.text.decimalText
+import com.revlog.app.text.describe
 import com.revlog.app.text.km
 import com.revlog.app.text.money
 import com.revlog.app.text.title
@@ -67,7 +61,7 @@ fun LazyListScope.historyTab(data: VehicleData, onRecord: (Long) -> Unit, onRead
     itemsIndexed(data.records, key = { _, it -> "record${it.id}" }) { i, record ->
         val planned = data.planned.find { it.id == record.plannedServiceId }
         val itemIds = data.recordItems.filter { it.recordId == record.id }.map { it.itemId }
-        val names = data.items.filter { it.id in itemIds }.joinToString { it.title }
+        val names = data.items.filter { it.id in itemIds }.joinToString(" · ") { it.title }
         val bills = data.photos.count { it.recordId == record.id }
         val detail = listOf(
             "${date(record.date)} · ${km(record.km)}", record.workshop, names,
@@ -97,11 +91,13 @@ fun ServiceForm(data: VehicleData, recordId: Long, plannedId: Long, model: MainV
     var planned by rememberSaveable { mutableLongStateOf(existing?.plannedServiceId ?: plannedId) }
     var items by rememberSaveable { mutableStateOf(data.recordItems.filter { it.recordId == recordId }.map { it.itemId }) }
     var workshop by rememberSaveable { mutableStateOf(existing?.workshop ?: "") }
-    var cost by rememberSaveable { mutableStateOf(decimalText(existing?.costPaise ?: 0, 2)) }
+    var cost by rememberSaveable { mutableStateOf(costText(existing?.costPaise ?: 0)) }
     var notes by rememberSaveable { mutableStateOf(existing?.notes ?: "") }
     var photos by rememberSaveable { mutableStateOf(data.photos.filter { it.recordId == recordId }.map { it.fileName }) }
     var kmError by rememberSaveable { mutableStateOf<String?>(null) }
     var costError by rememberSaveable { mutableStateOf<String?>(null) }
+    var dateError by rememberSaveable { mutableStateOf<String?>(null) }
+    var askNothingDone by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     /** Photos still being copied into the app. Saved, so copying starts again if the phone is turned halfway. */
     var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -115,26 +111,33 @@ fun ServiceForm(data: VehicleData, recordId: Long, plannedId: Long, model: MainV
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         picked = picked + uris.map { it.toString() }
     }
+    val dueItems = if (existing != null) emptyMap() else
+        data.itemsWithDue(LocalDate.now()).filter { it.second.status <= Status.DUE_SOON }.associate { (item, due) -> item.id to due }
+    fun save() {
+        val record = ServiceRecord(recordId, data.vehicle.id, day, km.toInt(), planned.takeIf { it != 0L }, workshop.trim(), parseCost(cost) ?: 0, notes.trim())
+        val ids = items.toSet()
+        val files = photos
+        model.edit { saveRecord(record, ids, files) }
+        onBack()
+    }
     FormScreen(
         title = if (existing == null) "Log service" else "Edit service",
         onBack = onBack,
         saveLabel = if (picked.isEmpty()) "Save service" else "Adding photos…",
         onDelete = existing?.let { { model.edit { delete(it) }; onBack() } },
         deleteQuestion = "Delete this service and its bill photos?",
+        changed = isChanged(day, km, planned, items.sorted(), workshop, cost, notes, photos, picked),
         onSave = {
             kmError = readingError(km, day, data.allReadings(exceptRecord = recordId))
             costError = costError(cost)
-            val paise = parseCost(cost)
-            if (picked.isEmpty() && kmError == null && paise != null) {
-                val record = ServiceRecord(recordId, data.vehicle.id, day, km.toInt(), planned.takeIf { it != 0L }, workshop.trim(), paise, notes.trim())
-                val ids = items.toSet()
-                val files = photos
-                model.edit { saveRecord(record, ids, files) }
-                onBack()
+            // An entry saved with its date earlier can still have the rest of it corrected.
+            dateError = if (day == existing?.date) null else dayError(day, data.vehicle.purchaseDate)
+            if (picked.isEmpty() && kmError == null && costError == null && dateError == null) {
+                if (items.isEmpty() && dueItems.isNotEmpty()) askNothingDone = true else save()
             }
         },
     ) {
-        DateField("Date", day, { day = it; kmError = null })
+        DateField("Date", day, { day = it; kmError = null; dateError = null }, error = dateError)
         OdometerField(km, data.km, kmError) { km = it; kmError = null }
         val open = data.plannedWithDue(LocalDate.now()).filter { it.second.status != Status.DONE || it.first.doneEarlier || it.first.id == planned }.map { it.first }
         if (open.isNotEmpty()) {
@@ -144,7 +147,7 @@ fun ServiceForm(data: VehicleData, recordId: Long, plannedId: Long, model: MainV
             Text("What was done?", style = MaterialTheme.typography.titleMedium)
             Text("Ticked items start counting again from this service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             data.items.forEach { item ->
-                CheckRow(item.title, item.id in items, { on -> items = if (on) items + item.id else items - item.id })
+                CheckRow(item.title, item.id in items, { on -> items = if (on) items + item.id else items - item.id }, dueItems[item.id]?.describe()?.joinToString(" · "))
             }
         }
         TextField("Workshop (optional)", workshop, { workshop = it }, capitals = KeyboardCapitalization.Words)
@@ -152,26 +155,25 @@ fun ServiceForm(data: VehicleData, recordId: Long, plannedId: Long, model: MainV
         TextField("Notes (optional)", notes, { notes = it }, singleLine = false)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             photos.forEach { name ->
-                Box(Modifier.size(104.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     AsyncImage(
                         model.repository.photoFile(name), "Bill photo",
-                        Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).clickable { viewing = name },
+                        Modifier.size(104.dp).clip(RoundedCornerShape(8.dp)).clickable { viewing = name },
                         contentScale = ContentScale.Crop,
                     )
-                    FilledTonalIconButton(onClick = { photos = photos - name }, Modifier.align(Alignment.TopEnd)) {
-                        Icon(painterResource(R.drawable.ic_close), "Remove photo")
-                    }
+                    TextButton(onClick = { photos = photos - name }) { Text("Remove") }
                 }
             }
         }
         SecondaryButton("Add bill photo", { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.fillMaxWidth())
     }
-    viewing?.let { name ->
-        Dialog(onDismissRequest = { viewing = null }, DialogProperties(usePlatformDefaultWidth = false)) {
-            AsyncImage(
-                model.repository.photoFile(name), "Bill photo, tap to close",
-                Modifier.fillMaxSize().clickable { viewing = null }, contentScale = ContentScale.Fit,
-            )
-        }
+    if (askNothingDone) {
+        val names = data.items.filter { it.id in dueItems }.map { it.title }
+        val rest = if (names.size > 1) " and ${names.size - 1} more" else ""
+        ConfirmDialog(
+            "Nothing is ticked under “What was done?”, so RevLog will keep reminding you about ${names.first()}$rest.",
+            "Save anyway", { askNothingDone = false }, dismiss = "Go back",
+        ) { askNothingDone = false; save() }
     }
+    viewing?.let { name -> PhotoViewer(model.repository.photoFile(name)) { viewing = null } }
 }

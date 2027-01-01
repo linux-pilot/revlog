@@ -88,11 +88,11 @@ fun VehicleScreen(
     if (readingOpen) ReadingSheet(data, model) { readingOpen = false }
     planned?.let { value ->
         val close = { planned = null }
-        PlannedServiceSheet(value, close, { model.edit { save(it) }; close() }, onDelete(value.id) { model.edit { delete(value) }; close() })
+        PlannedServiceSheet(value, data.planned.filter { it.id != value.id }.map { it.number }.toSet(), close, { model.edit { save(it) }; close() }, onDelete(value.id) { model.edit { delete(value) }; close() })
     }
     item?.let { value ->
         val close = { item = null }
-        ItemSheet(value, close, { model.edit { save(it) }; close() }, onDelete(value.id) { model.edit { delete(value) }; close() })
+        ItemSheet(value, data.km, close, { model.edit { save(it) }; close() }, onDelete(value.id) { model.edit { delete(value) }; close() })
     }
     document?.let { value ->
         val close = { document = null }

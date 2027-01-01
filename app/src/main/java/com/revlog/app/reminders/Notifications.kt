@@ -23,9 +23,13 @@ object Notifications {
             manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
-    /** [silent] refreshes the words without making a sound again. */
+    /** [id] is the vehicle's, and a tap opens that vehicle. [silent] refreshes the words without making a sound again. */
     fun post(context: Context, id: Int, title: String, lines: List<String>, silent: Boolean) {
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        // A request code for each vehicle, or Android would reuse one intent for them all.
+        val open = PendingIntent.getActivity(
+            context, id, Intent(context, MainActivity::class.java).putExtra(MainActivity.VEHICLE, id.toLong()),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)

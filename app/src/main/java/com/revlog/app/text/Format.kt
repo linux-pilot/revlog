@@ -47,6 +47,10 @@ fun parseDecimal(text: String, places: Int): Long? {
 fun decimalText(value: Long, places: Int): String =
     if (value == 0L) "" else BigDecimal.valueOf(value, places).stripTrailingZeros().toPlainString()
 
+/** An amount as it is typed, with both paise digits, such as "1250.50". */
+fun costText(paise: Long): String =
+    if (paise % 100 == 0L) decimalText(paise, 2) else BigDecimal.valueOf(paise, 2).toPlainString()
+
 /** The urgency, then what is left or how far past, such as "Due soon", "320 km left", "by 4 Mar 2026". */
 fun Due.describe(): List<String> {
     when (missing.takeIf { status == Status.UNKNOWN }) {

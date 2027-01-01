@@ -19,8 +19,10 @@ import com.revlog.app.data.Action
 import com.revlog.app.data.LimitFrom
 import com.revlog.app.data.MaintenanceItem
 import com.revlog.app.data.PlannedService
+import com.revlog.app.data.TimeUnit
 import com.revlog.app.domain.Status
 import com.revlog.app.domain.VehicleData
+import com.revlog.app.text.km
 import com.revlog.app.text.label
 import com.revlog.app.text.schedule
 import com.revlog.app.text.title
@@ -83,6 +85,8 @@ private const val MAX_TIME = 3650
 @Composable
 fun PlannedServiceSheet(
     initial: PlannedService,
+    /** The numbers of the other services. The order of the numbers decides which comes next. */
+    taken: Set<Int>,
     onDismiss: () -> Unit,
     onSave: (PlannedService) -> Unit,
     onDelete: (() -> Unit)?,
@@ -95,10 +99,12 @@ fun PlannedServiceSheet(
     var unit by rememberSaveable { mutableStateOf(initial.limitUnit) }
     var countFrom by rememberSaveable { mutableStateOf(initial.limitFrom) }
     var earlier by rememberSaveable { mutableStateOf(initial.doneEarlier) }
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    // Any change to the form clears the message.
+    var error by rememberSaveable(number, free, from, to, limit, unit, countFrom, earlier) { mutableStateOf<String?>(null) }
     FormSheet(
         error = error,
         title = if (onDelete == null) "Add service" else "Edit service",
+        changed = isChanged(number, free, from, to, limit, unit, countFrom, earlier),
         onDismiss = onDismiss,
         onDelete = onDelete,
         onSave = {
@@ -108,6 +114,7 @@ fun PlannedServiceSheet(
             val time = limit.toIntOrNull()
             error = when {
                 n < 1 -> "Enter the service number."
+                n in taken -> "Service number $n is already in the plan. Free and paid services share one count."
                 a == null && b == null && time == null -> "Enter a km or time limit."
                 a != null && b != null && a > b -> "The first km value must be the lower one."
                 time != null && time !in 1..MAX_TIME -> "Enter a time limit from 1 to $MAX_TIME."
@@ -127,7 +134,7 @@ fun PlannedServiceSheet(
             NumberField("From", from, { from = it }, Modifier.weight(1f), suffix = "km")
             NumberField("To", to, { to = it }, Modifier.weight(1f), suffix = "km")
         }
-        NumberField("Time limit", limit, { limit = it })
+        NumberField("Time limit", limit, { limit = it }, suffix = unitName(unit))
         Choice(null, unitOptions, unit) { unit = it }
         Choice(
             "Time is counted from",
@@ -137,9 +144,12 @@ fun PlannedServiceSheet(
     }
 }
 
+private fun unitName(unit: TimeUnit) = if (unit == TimeUnit.MONTHS) "months" else "days"
+
 @Composable
 fun ItemSheet(
     initial: MaintenanceItem,
+    currentKm: Int?,
     onDismiss: () -> Unit,
     onSave: (MaintenanceItem) -> Unit,
     onDelete: (() -> Unit)?,
@@ -151,26 +161,32 @@ fun ItemSheet(
     var unit by rememberSaveable { mutableStateOf(initial.everyUnit) }
     var startKm by rememberSaveable { mutableStateOf(initial.startKm?.toString() ?: "") }
     var startDay by rememberSaveable { mutableStateOf(initial.startDate) }
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    // Any change to the form clears the message.
+    var error by rememberSaveable(part, action, everyKm, every, unit, startKm, startDay) { mutableStateOf<String?>(null) }
     FormSheet(
         error = error,
         title = if (onDelete == null) "Add item" else initial.title,
         onDismiss = onDismiss,
         confirmDelete = "Tap again to delete it here and from past services",
+        changed = isChanged(part, action, everyKm, every, unit, startKm, startDay),
         onDelete = onDelete,
         onSave = {
             val distance = everyKm.toIntOrNull()
             val time = every.toIntOrNull()
+            val doneAt = startKm.toIntOrNull()
             error = when {
                 part.isBlank() -> "Enter a name."
                 distance == 0 -> "Enter a distance above 0 km, or leave it blank."
                 time != null && time !in 1..MAX_TIME -> "Enter a time from 1 to $MAX_TIME, or leave it blank."
+                // It would hide the reminder until the vehicle had gone that far.
+                doneAt != null && currentKm != null && doneAt > currentKm ->
+                    "The odometer is at ${km(currentKm)}, so this cannot have been done at ${km(doneAt)}."
                 else -> null
             }
             if (error == null) onSave(
                 initial.copy(
                     part = part.trim(), action = action, everyKm = distance, every = time, everyUnit = unit,
-                    startKm = startKm.toIntOrNull(), startDate = startDay,
+                    startKm = doneAt, startDate = startDay,
                 ),
             )
         },
@@ -181,7 +197,7 @@ fun ItemSheet(
         }
         Text("Copy the interval from your owner's manual.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         NumberField("Every", everyKm, { everyKm = it }, suffix = "km")
-        NumberField("Or every", every, { every = it })
+        NumberField("Or every", every, { every = it }, suffix = unitName(unit))
         Choice(null, unitOptions, unit) { unit = it }
         Text(
             "Last done before using RevLog. Leave blank if you don't know.", color = MaterialTheme.colorScheme.onSurfaceVariant,

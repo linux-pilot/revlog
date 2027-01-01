@@ -28,6 +28,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Shown at the bottom of whichever screen is open. */
     val message = MutableStateFlow<String?>(null)
 
+    /** The vehicle whose reminder was tapped, until its screen opens. */
+    val openVehicle = MutableStateFlow<Long?>(null)
+
     fun edit(block: suspend RevLogDao.() -> Unit) {
         viewModelScope.launch {
             try {

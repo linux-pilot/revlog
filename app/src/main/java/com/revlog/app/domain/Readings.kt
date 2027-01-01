@@ -14,6 +14,13 @@ fun conflictingReading(new: Reading, others: List<Reading>): Reading? =
         ?: others.filter { it.date > new.date && it.km < new.km }.minByOrNull { it.km }
 
 /**
+ * Every reading that cannot be right if [new] is the latest word on its day. Unlike [conflictingReading], this
+ * counts a higher reading from the same day, which would otherwise hide the one just typed.
+ */
+fun contradicting(new: Reading, others: List<Reading>): List<Reading> =
+    others.filter { if (it.date > new.date) it.km < new.km else it.km > new.km }
+
+/**
  * Km per litre for each full-tank entry, by entry id. Measured from one full tank to the next,
  * including any part fills between them, because only then is the fuel used actually known.
  */

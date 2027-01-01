@@ -4,10 +4,16 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -18,8 +24,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,6 +37,7 @@ import androidx.test.rule.GrantPermissionRule
 import com.revlog.app.data.Action
 import com.revlog.app.data.MaintenanceItem
 import com.revlog.app.data.OdometerReading
+import com.revlog.app.data.PlannedService
 import com.revlog.app.data.ServiceRecord
 import com.revlog.app.data.Vehicle
 import com.revlog.app.data.VehicleType
@@ -38,6 +49,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -166,8 +178,143 @@ class AppFlowTest {
         tap("Save fill-up")
         compose.onNode(hasText("The odometer was 40,000 km", substring = true)).assertExists()
         assertEquals(0, data().fuel.size)
+        // Leaving asks first, because something was typed.
         compose.onNodeWithContentDescription("Back").performClick()
+        tap("Keep editing")
+        compose.onNodeWithText("39000").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        tap("Discard")
         waitFor("Fuel economy") // One form had opened, not two.
+    }
+
+    private fun addHunter(items: List<MaintenanceItem> = emptyList(), planned: List<PlannedService> = emptyList()) = runBlocking {
+        dao.addVehicle(
+            Vehicle(name = "Hunter", type = VehicleType.BIKE, purchaseDate = today.minusDays(3)),
+            OdometerReading(vehicleId = 0, date = today.minusDays(3), km = 1000), planned, items,
+        )
+    }
+
+    @Test fun aMistypedReadingIsReplaced() {
+        addHunter()
+        open()
+        tap("Details")
+        tap("Update km")
+        type("Odometer", "11500")
+        tap("Save")
+        waitFor("11,500 km")
+        tap("Update km")
+        type("Odometer", "1150")
+        tap("Save")
+        tap("Replace it")
+        waitFor("1,150 km")
+        assertEquals(listOf(1150, 1000), data().readings.map { it.km })
+        // Here the new reading is the odd one out, so nothing old may be offered for removal.
+        tap("Update km")
+        type("Odometer", "115")
+        tap("Save")
+        waitFor("The odometer was 1,150 km on ${date(today)}. Check the km or the date. You can correct old entries under History and Fuel.")
+        assertEquals(2, data().readings.size)
+    }
+
+    @Test fun impossibleScheduleValuesAreRefused() {
+        addHunter(
+            listOf(MaintenanceItem(vehicleId = 0, part = "Drive chain", action = Action.LUBRICATE, everyKm = 500)),
+            listOf(PlannedService(vehicleId = 0, number = 1, isFree = true, kmTo = 5000)),
+        )
+        open()
+        tap("Details")
+        tap("Drive chain, lubricate")
+        type("Last done at", "99999")
+        tap("Save")
+        val error = "The odometer is at 1,000 km, so this cannot have been done at 99,999 km."
+        waitFor(error)
+        compose.onNode(hasSetTextAction() and hasText("Last done at")).performTextReplacement("900")
+        compose.onNodeWithText(error).assertDoesNotExist() // Gone once the value changes.
+        tap("Save")
+        waitFor("400 km left")
+        scrollListTo("Show service plan")
+        scrollListTo("Add a service to the plan")
+        compose.onNode(hasSetTextAction() and hasText("Service number")).performTextReplacement("1")
+        type("To", "9000")
+        tap("Save")
+        waitFor("Service number 1 is already in the plan. Free and paid services share one count.")
+        assertEquals(1, data().plannedServices.size)
+        // The sheet asks before it closes, too.
+        compose.onNodeWithContentDescription("Close").performClick()
+        tap("Discard")
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Add service").fetchSemanticsNodes().isEmpty() }
+    }
+
+    private fun scrollListTo(text: String) {
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+        compose.onNodeWithText(text).performClick()
+    }
+
+    @Test fun aServiceWithNothingTickedSaysWhatStaysDue() {
+        addHunter(listOf(MaintenanceItem(vehicleId = 0, part = "Drive chain", action = Action.LUBRICATE, everyKm = 500, startKm = 0)))
+        open()
+        tap("Details")
+        tap("Log service")
+        waitFor("Overdue · 500 km over")
+        type("Odometer", "1000")
+        tap("Save service")
+        tap("Go back")
+        assertEquals(0, data().records.size)
+        // Not a touch: the keyboard is sliding back in and moves the button.
+        compose.onNodeWithText("Save service").performSemanticsAction(SemanticsActions.OnClick)
+        tap("Save anyway")
+        compose.waitUntil(5000) { data().records.size == 1 }
+    }
+
+    @Test fun aBillPhotoCanBeZoomed() {
+        val id = addHunter()
+        val file = app.repository.photoFile("zoom-test.jpg")
+        file.outputStream().use { Bitmap.createBitmap(600, 900, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        open()
+        // Added after opening, because a fresh start deletes photos that no service uses.
+        runBlocking { dao.saveRecord(ServiceRecord(vehicleId = id, date = today, km = 1000), emptySet(), listOf(file.name)) }
+        tap("Details")
+        tap("History")
+        waitFor("Money spent")
+        compose.onNode(hasText("1 bill photo", substring = true)).performClick()
+        compose.onNodeWithContentDescription("Bill photo").performScrollTo().performClick()
+        val photo = compose.onNodeWithContentDescription("Bill photo, large")
+        fun width() = photo.fetchSemanticsNode().layoutInfo.coordinates.let { it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = false).width }
+        val before = width()
+        photo.performTouchInput { pinch(center - Offset(50f, 0f), center - Offset(200f, 0f), center + Offset(50f, 0f), center + Offset(200f, 0f)) }
+        assertTrue("$before to ${width()}", width() > before * 2)
+        photo.performTouchInput { doubleClick() } // Back to the whole bill.
+        compose.waitUntil(3000) { width() == before }
+        photo.performTouchInput { doubleClick() }
+        compose.waitUntil(3000) { width() > before * 2 }
+        compose.onNodeWithContentDescription("Close photo").performClick()
+        waitFor("Edit service")
+    }
+
+    @Test fun aUsedVehicleNeedsItsPurchaseDate() {
+        open()
+        tap("Add your first vehicle")
+        tap("Already in use")
+        tap("Bike") // Already chosen, so this must not count as choosing a date.
+        type("Name", "Old Activa")
+        type("Odometer now", "18000")
+        next("Next: service schedule")
+        waitFor("Choose the date, or your best guess.")
+        compose.onNodeWithText("Purchase date").performScrollTo().performClick()
+        tap("OK")
+        next("Next: service schedule")
+        waitFor("Next: parts and fluids")
+    }
+
+    @Test fun aReminderOpensItsVehicle() {
+        val id = addHunter()
+        runBlocking { dao.save(Vehicle(name = "Activa", type = VehicleType.SCOOTER, purchaseDate = today)) }
+        val intent = Intent(app, MainActivity::class.java).putExtra(MainActivity.VEHICLE, id)
+        scenario = ActivityScenario.launch(intent)
+        waitFor("Read on ${date(today.minusDays(3))}")
+        compose.onNodeWithText("Hunter").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("My vehicles")
     }
 
     @Test fun documentAndOdometerAreSavedAndReminderIsPosted() {

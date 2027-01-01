@@ -36,8 +36,10 @@ fun SectionTitle(text: String) = Text(
 
 /** A white card with rounded corners. */
 @Composable
-fun Tile(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface).padding(20.dp), content = content,
+fun Tile(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(20.dp),
+    content = content,
 )
 
 /** One row of a white rounded list. Only the first and last rows have round corners, so long lists stay lazy. */

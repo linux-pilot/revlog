@@ -39,6 +39,16 @@ class TasksTest {
         assertNotEquals(soon.key, late.single { it.key.startsWith("item") }.key)
     }
 
+    @Test fun `vehicles that need attention come first and the rest keep their order`() {
+        fun vehicle(id: Long, name: String) = Vehicle(id, name, VehicleType.BIKE, purchaseDate = bought)
+        fun paper(vehicle: Long, days: Long) = VehicleDocument(vehicle, vehicle, DocumentKind.PUC, expiryDate = bought.plusDays(days))
+        val data = Snapshot(
+            vehicles = listOf(vehicle(1, "Activa"), vehicle(2, "Hunter"), vehicle(3, "Jupiter"), vehicle(4, "Pulsar")),
+            documents = listOf(paper(3, 5), paper(4, -1)),
+        )
+        assertEquals(listOf("Pulsar", "Jupiter", "Activa", "Hunter"), data.byUrgency(bought).map { it.vehicle.name })
+    }
+
     @Test fun `fill-ups count as readings`() {
         val fuelled = data(100).copy(fuel = listOf(FuelEntry(1, 1, bought.plusDays(9), 600, 5000, 0)))
         assertEquals(Status.DUE, tasks(fuelled, bought.plusDays(9)).single().due.status)

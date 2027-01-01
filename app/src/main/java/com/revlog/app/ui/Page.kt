@@ -1,5 +1,6 @@
 package com.revlog.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -102,10 +104,13 @@ fun FormScreen(
     onSave: () -> Unit,
     onDelete: (() -> Unit)? = null,
     deleteQuestion: String = "",
+    changed: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
-    Page(title, onBack, button = saveLabel, onButton = onlyOnce(onSave)) {
+    var confirmDiscard by remember { mutableStateOf(false) }
+    BackHandler(enabled = changed) { confirmDiscard = true }
+    Page(title, { if (changed) confirmDiscard = true else onBack() }, button = saveLabel, onButton = onlyOnce(onSave)) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -120,6 +125,19 @@ fun FormScreen(
             onDelete()
         }
     }
+    if (confirmDiscard) DiscardDialog({ confirmDiscard = false }) { confirmDiscard = false; onBack() }
+}
+
+@Composable
+private fun DiscardDialog(onDismiss: () -> Unit, onDiscard: () -> Unit) =
+    ConfirmDialog("Discard what you entered?", "Discard", onDismiss, dismiss = "Keep editing", onConfirm = onDiscard)
+
+/** Whether any of [values], the contents of a form, differ from when the form opened. */
+@Composable
+fun isChanged(vararg values: Any?): Boolean {
+    val now = values.joinToString("\u0000")
+    val opened = rememberSaveable { now }
+    return now != opened
 }
 
 /** A screen can still be tapped while it fades out. Without this, a double tap on Save would save twice. */
@@ -139,12 +157,19 @@ fun FormSheet(
     error: String? = null,
     onDelete: (() -> Unit)? = null,
     confirmDelete: String = "Tap again to delete",
+    changed: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var confirming by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val close = { if (changed) confirmDiscard = true else onDismiss() }
+    val unsaved by rememberUpdatedState(changed)
+    // Tapping outside hides the sheet before anyone is asked, so that has to be stopped here. Remembered,
+    // because a new function would make a new sheet.
+    val mayChange = remember { { to: SheetValue -> (to != SheetValue.Hidden || !unsaved).also { if (!it) confirmDiscard = true } } }
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        onDismissRequest = close,
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded), mayChange),
         // Dragging to scroll must not throw away what was typed.
         sheetGesturesEnabled = false,
         dragHandle = null,
@@ -154,7 +179,7 @@ fun FormSheet(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-            IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), "Close") }
+            IconButton(onClick = close) { Icon(painterResource(R.drawable.ic_close), "Close") }
         }
         Column(
             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -170,14 +195,15 @@ fun FormSheet(
             }
         }
     }
+    if (confirmDiscard) DiscardDialog({ confirmDiscard = false }) { confirmDiscard = false; onDismiss() }
 }
 
 @Composable
-fun ConfirmDialog(question: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+fun ConfirmDialog(question: String, action: String, onDismiss: () -> Unit, dismiss: String = "Cancel", onConfirm: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
     text = { Text(question, color = MaterialTheme.colorScheme.onSurface) },
     confirmButton = { TextButton(onClick = onConfirm) { Text(action, color = MaterialTheme.colorScheme.error) } },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text(dismiss) } },
 )
 
 @Composable

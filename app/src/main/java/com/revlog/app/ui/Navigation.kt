@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -76,7 +77,7 @@ fun AppNavigation(model: MainViewModel) {
             }
             composable<EditVehicle> { entry ->
                 data.forVehicle(entry.toRoute<EditVehicle>().id)?.let {
-                    EditVehicleForm(it.vehicle, model, back, { nav.popBackStack(Garage, false) })
+                    EditVehicleForm(it, model, back, { nav.popBackStack(Garage, false) })
                 }
             }
             composable<Service> { entry ->
@@ -86,6 +87,16 @@ fun AppNavigation(model: MainViewModel) {
             composable<Fuel> { entry ->
                 val route = entry.toRoute<Fuel>()
                 data.forVehicle(route.vehicleId)?.let { FuelForm(it, route.entryId, model, back) }
+            }
+        }
+        // Opened on top, so a half-filled form is still there on the way back.
+        LaunchedEffect(Unit) {
+            model.openVehicle.collect { id ->
+                if (id == null) return@collect
+                model.openVehicle.value = null
+                val here = nav.currentBackStackEntry?.takeIf { it.destination.hasRoute<VehicleRoute>() }?.toRoute<VehicleRoute>()?.id
+                // The vehicle may have been deleted since the reminder.
+                if (here != id && model.snapshot.value?.vehicles?.any { it.id == id } == true) nav.navigate(VehicleRoute(id))
             }
         }
         Messages(model)

@@ -1,8 +1,10 @@
 package com.revlog.app.text
 
+import com.revlog.app.data.Snapshot
 import com.revlog.app.domain.Due
 import com.revlog.app.domain.Status
 import com.revlog.app.domain.VehicleData
+import com.revlog.app.domain.forVehicle
 import java.time.LocalDate
 
 /** One thing that needs doing. [key] changes when the due point or urgency does. */
@@ -20,3 +22,7 @@ fun VehicleData.tasks(today: LocalDate): List<Task> {
         documentsWithDue(today).map { (document, due) -> task("document", document.id, document.displayTitle, due) })
         .filter { it.due.status <= Status.DUE_SOON }.sortedBy { it.due.status }
 }
+
+/** Vehicles that need attention first, then the rest. Equally urgent ones stay in name order. */
+fun Snapshot.byUrgency(today: LocalDate): List<VehicleData> =
+    vehicles.mapNotNull { forVehicle(it.id) }.sortedBy { it.tasks(today).firstOrNull()?.due?.status ?: Status.OK }

@@ -19,6 +19,13 @@ class ReadingsTest {
         assertNull(conflictingReading(Reading(day, 1100), others))
     }
 
+    @Test fun `a typo is found on the same day and on other days`() {
+        val typo = Reading(day, 11500)
+        assertEquals(listOf(typo), contradicting(Reading(day, 1150), listOf(Reading(day, 1100), typo)))
+        assertEquals(listOf(typo), contradicting(Reading(day.plusDays(2), 1150), listOf(Reading(day, 1100), typo)))
+        assertEquals(listOf(Reading(day.plusDays(1), 900)), contradicting(Reading(day, 1000), listOf(Reading(day.plusDays(1), 900), Reading(day, 1000))))
+    }
+
     @Test fun `economy is measured full tank to full tank`() {
         val economy = fuelEconomy(listOf(fill(1, 1000, 5.0), fill(2, 1200, 2.0, full = false), fill(3, 1400, 6.0)))
         assertEquals(setOf(3L), economy.keys)

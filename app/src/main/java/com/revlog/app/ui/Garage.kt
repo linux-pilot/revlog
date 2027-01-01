@@ -33,6 +33,7 @@ import com.revlog.app.data.Snapshot
 import com.revlog.app.domain.Missing
 import com.revlog.app.domain.VehicleData
 import com.revlog.app.domain.forVehicle
+import com.revlog.app.text.byUrgency
 import com.revlog.app.text.km
 import com.revlog.app.text.tasks
 import java.time.LocalDate
@@ -66,8 +67,8 @@ fun GarageScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(data.vehicles, key = { it.id }) { vehicle ->
-                    data.forVehicle(vehicle.id)?.let { VehicleTile(it, today, { updating = vehicle.id }) { onOpen(vehicle.id) } }
+                items(data.byUrgency(today), key = { it.vehicle.id }) {
+                    VehicleTile(it, today, { updating = it.vehicle.id }) { onOpen(it.vehicle.id) }
                 }
             }
         }
@@ -77,7 +78,7 @@ fun GarageScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VehicleTile(data: VehicleData, today: LocalDate, onUpdate: () -> Unit, onOpen: () -> Unit) = Tile {
+private fun VehicleTile(data: VehicleData, today: LocalDate, onUpdate: () -> Unit, onOpen: () -> Unit) = Tile(onOpen) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -6,26 +6,43 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.revlog.app.data.Vehicle
 import com.revlog.app.data.VehicleType
+import com.revlog.app.domain.VehicleData
+import com.revlog.app.text.date
+import java.time.LocalDate
 
 @Composable
-fun EditVehicleForm(vehicle: Vehicle, model: MainViewModel, onBack: () -> Unit, onDeleted: () -> Unit) {
+fun EditVehicleForm(data: VehicleData, model: MainViewModel, onBack: () -> Unit, onDeleted: () -> Unit) {
+    val vehicle = data.vehicle
     var draft by rememberDraft(vehicle)
+    val first = data.allReadings().minOfOrNull { it.date }
+    val dateError = if (first != null && draft.purchaseDate > first && draft.purchaseDate != vehicle.purchaseDate) {
+        "There is already an entry on ${date(first)}, so the purchase cannot be later."
+    } else null
     FormScreen(
         title = "Edit vehicle", onBack = onBack, saveLabel = "Save vehicle",
         onDelete = { onDeleted(); model.edit { delete(vehicle) } },
         deleteQuestion = "Delete ${vehicle.name} with its whole service, fuel and document history? This cannot be undone.",
+        changed = isChanged(draft),
         onSave = {
-            if (nameError(draft.name) == null) {
+            if (nameError(draft.name) == null && dateError == null) {
                 val changed = draft.trimmed()
                 model.edit { save(changed) }
                 onBack()
             }
         },
-    ) { VehicleFields(draft, nameError(draft.name)) { draft = it } }
+    ) { VehicleFields(draft, nameError(draft.name), dateError = dateError) { draft = it } }
 }
 
 @Composable
-fun VehicleFields(vehicle: Vehicle, nameError: String?, onChange: (Vehicle) -> Unit) {
+fun VehicleFields(
+    vehicle: Vehicle,
+    nameError: String?,
+    purchased: LocalDate? = vehicle.purchaseDate,
+    dateError: String? = null,
+    dateHelp: String = "Service time limits count from this date",
+    onDate: ((LocalDate) -> Unit)? = null,
+    onChange: (Vehicle) -> Unit,
+) {
     Choice(null, listOf(VehicleType.BIKE to "Bike", VehicleType.SCOOTER to "Scooter"), vehicle.type) { onChange(vehicle.copy(type = it)) }
     TextField("Name", vehicle.name, { onChange(vehicle.copy(name = it)) }, error = nameError, help = "What you call it, such as My Pulsar")
     TextField("Make (optional)", vehicle.make, { onChange(vehicle.copy(make = it)) }, capitals = KeyboardCapitalization.Words)
@@ -35,8 +52,8 @@ fun VehicleFields(vehicle: Vehicle, nameError: String?, onChange: (Vehicle) -> U
         capitals = KeyboardCapitalization.Characters,
     )
     DateField(
-        "Purchase date", vehicle.purchaseDate, { onChange(vehicle.copy(purchaseDate = it)) },
-        help = "Free service time limits count from this date",
+        "Purchase date", purchased, onDate ?: { onChange(vehicle.copy(purchaseDate = it)) },
+        error = dateError, help = dateHelp,
     )
 }
 

@@ -108,7 +108,8 @@ private fun Field(
         label = { Text(label) },
         modifier = Modifier.fillMaxWidth().fieldBorder(focused, error != null).semantics { if (error != null) error(error) },
         prefix = prefix?.let { { Text(it) } },
-        suffix = suffix?.let { { Text(it) } },
+        // As an icon, because a suffix is hidden until the field is tapped.
+        trailingIcon = suffix?.let { { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) } },
         isError = error != null,
         keyboardOptions = keyboard,
         singleLine = singleLine,

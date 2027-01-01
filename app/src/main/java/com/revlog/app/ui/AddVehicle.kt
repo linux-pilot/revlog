@@ -23,6 +23,7 @@ import com.revlog.app.data.OdometerReading
 import com.revlog.app.data.PlannedService
 import com.revlog.app.data.Vehicle
 import com.revlog.app.data.VehicleType
+import com.revlog.app.text.km
 import com.revlog.app.text.schedule
 import com.revlog.app.text.title
 import java.time.LocalDate
@@ -34,13 +35,25 @@ private data class NewVehicle(
     val step: Int = 0,
     val isNew: Boolean = true,
     val vehicle: Vehicle,
+    /** A used vehicle was not bought today, so its date has to be picked. */
+    val datePicked: Boolean = false,
     val km: String = "",
     val showErrors: Boolean = false,
     val planned: List<PlannedService> = emptyList(),
     val items: List<MaintenanceItem> = checklist(vehicle.type),
 ) {
     val nameError get() = nameError(vehicle.name).takeIf { showErrors }
-    val kmError get() = if (showErrors && km.isBlank()) "Enter the current reading. A new vehicle may show a few km." else null
+    val purchased get() = vehicle.purchaseDate.takeIf { isNew || datePicked }
+    val dateError get() = if (showErrors && purchased == null) "Choose the date, or your best guess." else null
+    val kmError: String? get() {
+        val lastDone = items.mapNotNull { it.startKm }.maxOrNull()
+        return when {
+            !showErrors -> null
+            km.isBlank() -> "Enter the current reading. A new vehicle may show a few km."
+            lastDone != null && lastDone > km.toInt() -> "You entered a part last done at ${km(lastDone)}, so this cannot be lower."
+            else -> null
+        }
+    }
 }
 
 @Composable
@@ -48,6 +61,7 @@ fun AddVehicleScreen(model: MainViewModel, onBack: () -> Unit) {
     var draft by rememberDraft(NewVehicle(vehicle = Vehicle(name = "", type = VehicleType.BIKE, purchaseDate = LocalDate.now())))
     val back: () -> Unit = { if (draft.step == 0) onBack() else draft = draft.copy(step = draft.step - 1) }
     BackHandler(enabled = draft.step > 0) { back() }
+    val changed = isChanged(draft.copy(step = 0, showErrors = false))
     AnimatedContent(draft.step, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) }) { step ->
         // The next step's buttons take the place of these. Without this, a double tap would press both.
         // The time is for phones with animations turned off.
@@ -58,8 +72,8 @@ fun AddVehicleScreen(model: MainViewModel, onBack: () -> Unit) {
         when (step) {
             0 -> FormScreen("Add vehicle", whenStill(back), "Next: service schedule", whenStill {
                 draft = draft.copy(showErrors = true)
-                if (draft.nameError == null && draft.kmError == null) draft = draft.copy(step = 1)
-            }) { DetailsStep(draft) { draft = it } }
+                if (draft.nameError == null && draft.dateError == null && draft.kmError == null) draft = draft.copy(step = 1)
+            }, changed = changed) { DetailsStep(draft) { draft = it } }
             1 -> FormScreen("Services in your manual", whenStill(back), "Next: parts and fluids", whenStill { draft = draft.copy(step = 2) }) {
                 ServicesStep(draft) { draft = it }
             }
@@ -81,7 +95,11 @@ fun AddVehicleScreen(model: MainViewModel, onBack: () -> Unit) {
 @Composable
 private fun DetailsStep(draft: NewVehicle, onChange: (NewVehicle) -> Unit) {
     Choice(null, listOf(true to "New vehicle", false to "Already in use"), draft.isNew) { onChange(draft.copy(isNew = it)) }
-    VehicleFields(draft.vehicle, draft.nameError) {
+    VehicleFields(
+        draft.vehicle, draft.nameError, draft.purchased, draft.dateError,
+        if (draft.isNew) "Service time limits count from this date" else "When it was first bought new. Service time limits count from this date.",
+        onDate = { onChange(draft.copy(vehicle = draft.vehicle.copy(purchaseDate = it), datePicked = true)) },
+    ) {
         onChange(draft.copy(vehicle = it, items = if (it.type == draft.vehicle.type) draft.items else checklist(it.type)))
     }
     NumberField("Odometer now", draft.km, { onChange(draft.copy(km = it)) }, suffix = "km", error = draft.kmError)
@@ -106,7 +124,7 @@ private fun ServicesStep(draft: NewVehicle, onChange: (NewVehicle) -> Unit) {
     }, Modifier.fillMaxWidth())
     editing?.let { service ->
         PlannedServiceSheet(
-            service, onDismiss = { editing = null },
+            service, draft.planned.filterIndexed { i, _ -> i != index }.map { it.number }.toSet(), onDismiss = { editing = null },
             onSave = { onChange(draft.copy(planned = draft.planned.with(index, it).sortedBy { s -> s.number })); editing = null },
             onDelete = { onChange(draft.copy(planned = draft.planned.without(index))); editing = null }.takeIf { index >= 0 },
         )
@@ -132,7 +150,7 @@ private fun ItemsStep(draft: NewVehicle, onChange: (NewVehicle) -> Unit) {
     }, Modifier.fillMaxWidth())
     editing?.let { item ->
         ItemSheet(
-            item, onDismiss = { editing = null },
+            item, draft.km.toIntOrNull(), onDismiss = { editing = null },
             onSave = { onChange(draft.copy(items = draft.items.with(index, it))); editing = null },
             onDelete = { onChange(draft.copy(items = draft.items.without(index))); editing = null }.takeIf { index >= 0 },
         )

@@ -1,5 +1,6 @@
 package com.revlog.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,7 +17,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // Only on a fresh start, when no half-filled form can be holding a photo.
-        if (savedInstanceState == null) model.cleanUpPhotos()
+        if (savedInstanceState == null) {
+            model.cleanUpPhotos()
+            openVehicle(intent)
+        }
         setContent { RevLogTheme { AppNavigation(model) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openVehicle(intent)
+    }
+
+    private fun openVehicle(intent: Intent) {
+        if (intent.hasExtra(VEHICLE)) model.openVehicle.value = intent.getLongExtra(VEHICLE, 0)
+    }
+
+    companion object {
+        /** The id of the vehicle to open. */
+        const val VEHICLE = "vehicle"
     }
 }

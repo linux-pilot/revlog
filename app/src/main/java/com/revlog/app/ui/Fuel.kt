@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import com.revlog.app.data.FuelEntry
 import com.revlog.app.domain.VehicleData
 import com.revlog.app.domain.fuelEconomy
+import com.revlog.app.text.costText
 import com.revlog.app.text.date
 import com.revlog.app.text.decimalText
 import com.revlog.app.text.economy
@@ -50,16 +51,18 @@ fun FuelForm(data: VehicleData, entryId: Long, model: MainViewModel, onBack: () 
     var day by rememberSaveable { mutableStateOf(existing?.date ?: LocalDate.now()) }
     var km by rememberSaveable { mutableStateOf(existing?.km?.toString() ?: "") }
     var litres by rememberSaveable { mutableStateOf(decimalText(existing?.millilitres ?: 0, 3)) }
-    var cost by rememberSaveable { mutableStateOf(decimalText(existing?.costPaise ?: 0, 2)) }
+    var cost by rememberSaveable { mutableStateOf(costText(existing?.costPaise ?: 0)) }
     var full by rememberSaveable { mutableStateOf(existing?.fullTank ?: true) }
     var missed by rememberSaveable { mutableStateOf(existing?.missedPrevious ?: false) }
     var kmError by rememberSaveable { mutableStateOf<String?>(null) }
     var litresError by rememberSaveable { mutableStateOf<String?>(null) }
     var costError by rememberSaveable { mutableStateOf<String?>(null) }
+    var dateError by rememberSaveable { mutableStateOf<String?>(null) }
     FormScreen(
         title = if (existing == null) "Add fill-up" else "Edit fill-up",
         onBack = onBack,
         saveLabel = "Save fill-up",
+        changed = isChanged(day, km, litres, cost, full, missed),
         onDelete = existing?.let { { model.edit { delete(it) }; onBack() } },
         deleteQuestion = "Delete this fill-up?",
         onSave = {
@@ -68,14 +71,16 @@ fun FuelForm(data: VehicleData, entryId: Long, model: MainViewModel, onBack: () 
             kmError = readingError(km, day, data.allReadings(exceptFuel = entryId))
             litresError = if (ml == null) "Enter the litres filled." else null
             costError = costError(cost)
-            if (kmError == null && ml != null && paise != null) {
+            // An entry saved with its date earlier can still have the rest of it corrected.
+            dateError = if (day == existing?.date) null else dayError(day, data.vehicle.purchaseDate)
+            if (kmError == null && dateError == null && ml != null && paise != null) {
                 val entry = FuelEntry(entryId, data.vehicle.id, day, km.toInt(), ml, paise, full, missed)
                 model.edit { save(entry) }
                 onBack()
             }
         },
     ) {
-        DateField("Date", day, { day = it; kmError = null })
+        DateField("Date", day, { day = it; kmError = null; dateError = null }, error = dateError)
         OdometerField(km, data.km, kmError) { km = it; kmError = null }
         NumberField("Fuel", litres, { litres = it; litresError = null }, suffix = "L", decimal = true, error = litresError)
         CostField(cost, costError) { cost = it; costError = null }

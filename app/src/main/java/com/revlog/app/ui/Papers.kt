@@ -42,6 +42,7 @@ fun DocumentSheet(
         title = if (onDelete == null) "Add document" else "Edit document",
         onDismiss = onDismiss,
         onDelete = onDelete,
+        changed = isChanged(kind, title, day, limit),
         onSave = {
             val distance = if (kind == DocumentKind.WARRANTY) limit.toIntOrNull() else null
             error = if (day == null && distance == null) "Choose the expiry date." else null

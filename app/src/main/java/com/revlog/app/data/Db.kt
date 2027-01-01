@@ -78,6 +78,13 @@ interface RevLogDao {
         return id
     }
 
+    /** Swaps mistyped readings for the right one. */
+    @Transaction
+    suspend fun replaceReadings(wrong: List<OdometerReading>, right: OdometerReading) {
+        wrong.forEach { delete(it) }
+        save(right)
+    }
+
     @Transaction
     suspend fun saveRecord(record: ServiceRecord, itemIds: Set<Long>, photoFiles: List<String>) {
         val inserted = save(record)

@@ -14,6 +14,7 @@ class FormatTest {
             listOf(0L, 999L, 1000L, 99999L, 100000L, 12345678L).map(::grouped))
         assertEquals("1250.5", decimalText(125050, 2))
         assertEquals("100", decimalText(10000, 2))
+        assertEquals(listOf("", "100", "1250.50"), listOf(0L, 10000L, 125050L).map(::costText))
     }
 
     @Test fun `bad amounts are refused`() = listOf("", ".", "abc", "-5", "99999999999").forEach { assertNull(it, parseDecimal(it, 2)) }
